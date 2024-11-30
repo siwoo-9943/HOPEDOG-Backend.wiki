@@ -554,5 +554,230 @@ public class CommuService {
 </pre>
   </details>
   </details>
+<details>
+    <summary>TestCode</summary>
+<details>
+    <summary>mapper</summary>
+<pre>
+@SpringBootTest // 모든 빈을 로드하여 통합 테스트 환경을 구성
+@Transactional // 각 테스트 종료 시 데이터베이스 상태를 원래대로 롤백
+@Slf4j // 로깅 기능을 제공하는 Lombok 애노테이션
+class CommuMapperTest {
+
+    @Autowired
+    CommuMapper commuMapper;
+
+    @Test
+    void commuCatalogTest() { //게시글 목록
+        List<CommuDTO> commuList = commuMapper.commuCatalog();
+        assertThat(commuList).isNotNull();
+        assertThat(commuList.size()).isGreaterThan(0);
+
+        CommuDTO firstCommu = commuList.get(0);
+        assertThat(firstCommu.getCommuTitle()).isNotEmpty();
+        assertThat(firstCommu.getMemberNickname()).isNotNull();
+
+        log.info("첫 번째 게시글: {}", firstCommu);
+    }
+
+    @Test
+    void findCateTest() { //카테고리별 게시글 조회 테스트
+        String category = "봉사후기"; // 테스트할 카테고리
+        List<CommuDTO> commuList = commuMapper.findCate(category);
+
+        assertThat(commuList).isNotNull();
+        assertThat(commuList.size()).isGreaterThan(0);
+
+        // 카테고리가 올바르게 필터링되었는지 확인
+        for (CommuDTO commu : commuList) {
+            assertThat(commu.getCommuCate()).isEqualTo(category);
+        }
+
+        log.info("카테고리별 게시글 조회: {}", commuList);
+    }
+
+    @Test
+    void commuGoodTest() { //클릭시 조회수 +1
+        CommuDTO commuDTO = new CommuDTO();
+        commuDTO.setCommuNo(1L); // 테스트할 게시글 번호
+        commuMapper.commuGood(commuDTO);
+
+        // 게시글 조회 후 조회수가 증가했는지 확인 (단, 실제 데이터베이스 상태를 체크하려면 추가 로직 필요)
+        CommuDetailDTO updatedCommu = commuMapper.selectCommuByNo(1L).get(0);
+        assertThat(updatedCommu.getCommuGood()).isGreaterThan(0);
+
+        log.info("게시글 조회수 증가 후: {}", updatedCommu);
+    }
+
+}
+</pre>
+</details>
+<details>
+    <summary>service</summary>
+<pre>
+@SpringBootTest
+@Slf4j
+class CommuServiceTest {
+
+    @MockBean
+    private CommuMapper commuMapper;
+
+    @Autowired
+    private CommuService commuService;
+
+    private MockHttpSession session;
+
+    @BeforeEach
+    void setUp() {
+        MockitoAnnotations.openMocks(this);
+        session = new MockHttpSession();
+    }
+
+    @Test
+    void getCommuListTest() {
+        // 1. 테스트용 게시글 데이터 준비
+        List<CommuDTO> mockCommuList = new ArrayList<>();
+        CommuDTO commu1 = new CommuDTO();
+        commu1.setCommuWriter(1L); // 일반 회원 작성
+        commu1.setCommuTitle("일반회원 작성 글");
+        mockCommuList.add(commu1);
+
+        CommuDTO commu2 = new CommuDTO();
+        commu2.setCommuWriter(2L); // 센터 회원 작성
+        commu2.setCommuTitle("센터회원 작성 글");
+        mockCommuList.add(commu2);
+
+        // 2. Mock Mapper 반환값 정의
+        when(commuMapper.commuCatalog()).thenReturn(mockCommuList);
+
+        // 3. 일반 회원 정보 반환 Mock 설정
+        MemberDTO mockMember = new MemberDTO();
+        mockMember.setMemberNickname("일반회원 닉네임");
+        when(commuMapper.commuMemberByNo(1L)).thenReturn(mockMember);
+
+        // 4. 센터 회원 정보 반환 Mock 설정
+        CenterMemberDTO mockCenterMember = new CenterMemberDTO();
+        mockCenterMember.setCenterMemberName("센터회원 이름");
+        when(commuMapper.commuCenterMemberByNo(2L)).thenReturn(mockCenterMember);
+
+        // 5. 서비스 호출
+        log.info("시작");
+        List<CommuDTO> resultList = commuService.getCommuList(session);
+
+        // 6. 결과 디버깅 출력
+        log.info("결과");
+        for (CommuDTO commu : resultList) {
+            log.info("Title: {}, Writer: {}, MemberNickname: {}, CenterMemberName: {}",
+                    commu.getCommuTitle(),
+                    commu.getCommuWriter(),
+                    commu.getMemberNickname(),
+                    commu.getCenterMemberName());
+        }
+
+        // 7. 검증
+        assertThat(resultList).isNotNull();
+        assertThat(resultList).hasSize(2);
+
+        // 첫 번째 게시글 검증 (일반 회원 작성)
+        CommuDTO result1 = resultList.get(0);
+        assertThat(result1.getCommuTitle()).isEqualTo("일반회원 작성 글");
+        assertThat(result1.getMemberNickname()).isEqualTo("일반회원 닉네임");
+        assertThat(result1.getCenterMemberName()).isNull(); // 센터 회원 정보가 없어야 함
+
+        // 두 번째 게시글 검증 (센터 회원 작성)
+        CommuDTO result2 = resultList.get(1);
+        assertThat(result2.getCommuTitle()).isEqualTo("센터회원 작성 글");
+        assertThat(result2.getCenterMemberName()).isEqualTo("센터회원 이름");
+        assertThat(result2.getMemberNickname()).isNull(); // 일반 회원 정보가 없어야 함
+
+        // Mapper 호출 횟수 검증
+        verify(commuMapper, times(1)).commuCatalog();
+        verify(commuMapper, times(1)).commuMemberByNo(1L);
+        verify(commuMapper, times(1)).commuCenterMemberByNo(2L);
+        
+    }
+}
+
+</pre>
+</details>
+<details>
+    <summary>controller</summary>
+<pre>
+@WebMvcTest(CarController.class)  // 테스트하려는 컨트롤러 클래스를 지정
+class CarControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;  // MockMvc는 Spring MVC 컨트롤러를 테스트하는 데 사용
+
+    @MockBean
+    private CarService carService;  // CarService를 모킹하여 의존성 주입
+
+    @MockBean
+    private HttpSession session;  // HttpSession을 모킹하여 세션을 테스트
+
+    private List<CarDTO> carList;  // 테스트 데이터로 사용할 CarDTO 리스트
+
+    @BeforeEach
+    void setUp() {
+        // 테스트 실행 전마다 호출되어 Mock 데이터를 준비
+        CarDTO car1 = new CarDTO();
+        car1.setCarWriter(1L);  // car1의 carWriter를 Long 타입으로 설정
+        car1.setMemberNickname("닉네임1");
+        car1.setCenterMemberName("센터이름1");
+
+        CarDTO car2 = new CarDTO();
+        car2.setCarWriter(2L);  // car2의 carWriter를 Long 타입으로 설정
+        car2.setMemberNickname("닉네임2");
+        car2.setCenterMemberName("센터이름2");
+
+        carList = Arrays.asList(car1, car2);  // car1과 car2를 리스트에 추가
+    }
+
+    @Test
+    @WithMockUser  // 인증된 사용자로 모의 처리
+    void carListTest_WithData() throws Exception {
+        // carService.getCarList를 호출했을 때 carList가 반환되도록 설정
+        when(carService.getCarList(any(HttpSession.class))).thenReturn(carList);
+
+        // "/car/main" URL로 GET 요청을 보내고 세션에 memberNo와 centerMemberNo를 추가
+        mockMvc.perform(get("/car/main")
+                        .sessionAttr("memberNo", 1L)  // 세션에 memberNo 추가
+                        .sessionAttr("centerMemberNo", 100L)  // 세션에 centerMemberNo 추가
+                        .contentType(MediaType.TEXT_HTML))  // HTML 형식으로 요청
+                .andExpect(status().isOk())  // HTTP 상태 코드 200(OK)을 예상
+                .andExpect(view().name("volun/car/volun-car-main"))  // 반환되는 뷰 이름을 확인
+                .andExpect(model().attributeExists("carList"))  // carList 속성이 모델에 존재하는지 확인
+                .andExpect(model().attribute("carList", carList))  // carList 속성 값이 carList와 일치하는지 확인
+                .andExpect(model().attributeExists("memberNo"))  // memberNo 속성이 모델에 존재하는지 확인
+                .andExpect(model().attribute("memberNo", 1L))  // memberNo 속성 값이 1L과 일치하는지 확인
+                .andExpect(model().attributeExists("centerMemberNo"))  // centerMemberNo 속성이 모델에 존재하는지 확인
+                .andExpect(model().attribute("centerMemberNo", 100L));  // centerMemberNo 속성 값이 100L과 일치하는지 확인
+    }
+
+    @Test
+    @WithMockUser  // 인증된 사용자로 모의 처리
+    void carListTest_NoData() throws Exception {
+        // carService.getCarList를 호출했을 때 빈 리스트를 반환하도록 설정
+        when(carService.getCarList(any(HttpSession.class))).thenReturn(Collections.emptyList());
+
+        // "/car/main" URL로 GET 요청을 보내고 세션에 memberNo와 centerMemberNo를 추가
+        mockMvc.perform(get("/car/main")
+                        .sessionAttr("memberNo", 1L)  // 세션에 memberNo 추가
+                        .sessionAttr("centerMemberNo", 100L)  // 세션에 centerMemberNo 추가
+                        .contentType(MediaType.TEXT_HTML))  // HTML 형식으로 요청
+                .andExpect(status().isOk())  // HTTP 상태 코드 200(OK)을 예상
+                .andExpect(view().name("volun/car/volun-car-main"))  // 반환되는 뷰 이름을 확인
+                .andExpect(model().attributeExists("carList"))  // carList 속성이 모델에 존재하는지 확인
+                .andExpect(model().attribute("carList", Collections.emptyList()))  // carList 속성 값이 빈 리스트와 일치하는지 확인
+                .andExpect(model().attributeExists("memberNo"))  // memberNo 속성이 모델에 존재하는지 확인
+                .andExpect(model().attribute("memberNo", 1L))  // memberNo 속성 값이 1L과 일치하는지 확인
+                .andExpect(model().attributeExists("centerMemberNo"))  // centerMemberNo 속성이 모델에 존재하는지 확인
+                .andExpect(model().attribute("centerMemberNo", 100L));  // centerMemberNo 속성 값이 100L과 일치하는지 확인
+    }
+}
+
+</pre>
+</details>
+</details>
 
 
